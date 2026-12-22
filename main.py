@@ -112,22 +112,33 @@ def fetch_and_store(symbol: str, db: Session = Depends(get_db)):
 def backfill_stock_history(symbol: str, db: Session = Depends(get_db)):
     history = fetch_daily_history(symbol)
     
-    count = 0
+    # Check existing dates so repeated backfills do not add duplicate rows.
+    existing_timestamps = {
+        timestamp
+        for (timestamp,) in db.query(Stock.timestamp).filter(Stock.symbol == symbol).all()
+    }
+    inserted = 0
+    skipped = 0
     for date_str, day_data in history.items():
+        timestamp = datetime.strptime(date_str, "%Y-%m-%d")
+        if timestamp in existing_timestamps:
+            # Skip dates already stored for this symbol.
+            skipped += 1
+            continue
+
         close_price = float(day_data["4. close"])
         volume = int(day_data["5. volume"])
         stock_entry = Stock(
             symbol=symbol,
             price=close_price,
             volume=volume,
-            timestamp=datetime.strptime(date_str, "%Y-%m-%d")
+            timestamp=timestamp
         )
         db.add(stock_entry)
-        count += 1
+        inserted += 1
     
     db.commit()
-    return {"message": f"Backfilled {count} days of data for {symbol}"}
-
+    return {"message": f"Backfilled {inserted} days of data for {symbol}; skipped {skipped} existing rows"}
 @app.get("/rsi/{symbol}")
 def get_rsi(symbol: str, db: Session = Depends(get_db)):
     stocks = db.query(Stock).filter(Stock.symbol == symbol).order_by(Stock.timestamp).all()
