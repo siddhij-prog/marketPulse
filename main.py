@@ -22,14 +22,6 @@ def get_db():
     finally:
         db.close()
 
-@app.post("/stocks/")
-def create_stock(symbol: str, price: float, db: Session = Depends(get_db)):
-    new_stock = Stock(symbol=symbol, price=price, timestamp=datetime.now())
-    db.add(new_stock)
-    db.commit()
-    db.refresh(new_stock)
-    return new_stock
-
 @app.get("/stocks/")
 def read_stocks(db: Session = Depends(get_db)):
     return db.query(Stock).all()
@@ -39,35 +31,18 @@ ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY")
 SYMBOLS = ["AAPL", "MSFT", "NVDA", "AMD", "JPM", "XOM", "JNJ", "WMT", "KO", "TSLA", "AMZN", "GOOGL", "META", "NFLX", "BAC"]
 
 def clean_error(text):
-    # Remove the configured credential before error text can reach a client.
+    # Remove the API key before error text can reach a client.
     message = str(text)
-    lowered_message = message.lower()
-    if "rate limit" in lowered_message or "call frequency" in lowered_message or "frequency of your api calls" in lowered_message:
+    lowered = message.lower()
+    # Summarise rate-limit replies: the raw text can contain the API key
+    if ("rate limit" in lowered or "call frequency" in lowered
+            or "frequency of your api calls" in lowered):
         return "Alpha Vantage daily rate limit reached"
+    # Layer 1: mask the exact configured key
     if ALPHA_VANTAGE_KEY:
         message = message.replace(ALPHA_VANTAGE_KEY, "***")
-    return message
-
-def clean_error(text):
-    text = str(text)
-    if ALPHA_VANTAGE_KEY:
-        text = text.replace(ALPHA_VANTAGE_KEY, "***")
-    # second layer: mask whatever follows apikey= even if it isn't the loaded key
-    return re.sub(r"(apikey=)[^&\s'\"]+", r"\1***", text, flags=re.IGNORECASE)
-
-def fetch_stock_price(symbol:str):
-    url = "https://www.alphavantage.co/query"
-
-    params = {
-        "function" : "GLOBAL_QUOTE",
-        "symbol" : symbol,
-        "apikey" : ALPHA_VANTAGE_KEY
-    }
-
-    response = requests.get(url, params=params)
-    data = response.json()
-    price= float(data["Global Quote"]["05. price"])
-    return price
+    # Layer 2: mask whatever follows apikey=, even if it isn't the loaded key
+    return re.sub(r"(apikey=)[^&\s'\"]+", r"\1***", message, flags=re.IGNORECASE)
 
 def fetch_daily_history(symbol: str):
     url = "https://www.alphavantage.co/query"
@@ -184,20 +159,6 @@ def is_volume_unusual(volumes: list[int], multiplier: float = 1.5):
         "is_unusual": is_unusual,
         "ratio": today_volume / avg_volume
     }
-
-@app.post("/fetch_stock/{symbol}")
-def fetch_and_store(symbol: str, db: Session = Depends(get_db)):
-    try:
-        price = fetch_stock_price(symbol)
-        new_stock = Stock(symbol=symbol, price=price, timestamp=datetime.now())
-        db.add(new_stock)
-        db.commit()
-        db.refresh(new_stock)
-        return new_stock
-    except Exception as error:
-        # Return a sanitized failure instead of an exception that may contain provider data.
-        db.rollback()
-        return {"error": clean_error(error)}
 
 @app.post("/backfill/{symbol}")
 def backfill_stock_history(symbol: str, db: Session = Depends(get_db)):
