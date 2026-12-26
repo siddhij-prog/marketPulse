@@ -6,6 +6,8 @@ from models import Stock
 import os 
 import requests
 import time
+import re
+
 
 app = FastAPI()
 
@@ -45,6 +47,13 @@ def clean_error(text):
     if ALPHA_VANTAGE_KEY:
         message = message.replace(ALPHA_VANTAGE_KEY, "***")
     return message
+
+def clean_error(text):
+    text = str(text)
+    if ALPHA_VANTAGE_KEY:
+        text = text.replace(ALPHA_VANTAGE_KEY, "***")
+    # second layer: mask whatever follows apikey= even if it isn't the loaded key
+    return re.sub(r"(apikey=)[^&\s'\"]+", r"\1***", text, flags=re.IGNORECASE)
 
 def fetch_stock_price(symbol:str):
     url = "https://www.alphavantage.co/query"
