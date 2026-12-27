@@ -2,3 +2,5 @@ marketpulse-env/
 .env
 __pycache__/
 .pytest_cache/
+GLOSSARY.md
+
